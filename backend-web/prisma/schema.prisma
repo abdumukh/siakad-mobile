@@ -1,0 +1,204 @@
+// SIAKAD Mobile - Skema Database
+// Dokumentasi: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================================
+// ENUM
+// ============================================================
+
+enum Role {
+  ADMIN_AKADEMIK
+  KAPRODI
+  DOSEN
+  DOSEN_WALI
+  MAHASISWA
+}
+
+enum StatusJadwal {
+  DRAFT
+  DISETUJUI
+  DITOLAK
+}
+
+enum StatusKrs {
+  DRAFT
+  DIAJUKAN
+  DISETUJUI
+  DITOLAK
+}
+
+enum StatusHadir {
+  HADIR
+  IZIN
+  SAKIT
+  ALPA
+}
+
+// ============================================================
+// USER & KELAS
+// ============================================================
+
+model User {
+  id                 String  @id @default(uuid()) @db.Uuid
+  username           String  @unique
+  nama               String
+  passwordHash       String
+  role               Role
+  registeredDeviceId String?
+  kelasId            String? @db.Uuid
+
+  kelas Kelas? @relation(fields: [kelasId], references: [id], onDelete: SetNull)
+
+  jadwalDosen  JadwalKuliah[]  @relation("JadwalDosen")
+  logPresensi  LogPresensi[]
+  krsMahasiswa KrsPengajuan[]  @relation("KrsMahasiswa")
+  krsDosenWali KrsPengajuan[]  @relation("KrsDosenWali")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([role])
+  @@index([kelasId])
+}
+
+model Kelas {
+  id        String @id @default(uuid()) @db.Uuid
+  namaKelas String
+  angkatan  Int
+
+  mahasiswa User[]
+  jadwal    JadwalKuliah[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([namaKelas, angkatan])
+}
+
+// ============================================================
+// KURIKULUM & JADWAL
+// ============================================================
+
+model MataKuliah {
+  id       String @id @default(uuid()) @db.Uuid
+  kodeMk   String @unique
+  namaMk   String
+  sks      Int
+  semester Int
+
+  jadwal JadwalKuliah[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model JadwalKuliah {
+  id           String       @id @default(uuid()) @db.Uuid
+  mataKuliahId String       @db.Uuid
+  kelasId      String       @db.Uuid
+  dosenId      String       @db.Uuid
+  hari         String
+  jamMulai     String
+  jamSelesai   String
+  ruangan      String
+  status       StatusJadwal @default(DRAFT)
+
+  mataKuliah MataKuliah @relation(fields: [mataKuliahId], references: [id])
+  kelas      Kelas      @relation(fields: [kelasId], references: [id])
+  dosen      User       @relation("JadwalDosen", fields: [dosenId], references: [id])
+
+  sesiPresensi SesiPresensi[]
+  krsDetail    KrsDetail[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([mataKuliahId])
+  @@index([kelasId])
+  @@index([dosenId])
+}
+
+// ============================================================
+// PRESENSI
+// ============================================================
+
+model SesiPresensi {
+  id          String   @id @default(uuid()) @db.Uuid
+  jadwalId    String   @db.Uuid
+  tokenDinamis String
+  expiresAt   DateTime
+  latKampus   Float
+  lngKampus   Float
+  radiusMeter Int      @default(30)
+  isActive    Boolean  @default(true)
+
+  jadwal      JadwalKuliah  @relation(fields: [jadwalId], references: [id], onDelete: Cascade)
+  logPresensi LogPresensi[]
+
+  createdAt DateTime @default(now())
+
+  @@index([jadwalId])
+  @@index([tokenDinamis])
+}
+
+model LogPresensi {
+  id          String      @id @default(uuid()) @db.Uuid
+  sesiId      String      @db.Uuid
+  mahasiswaId String      @db.Uuid
+  deviceId    String
+  latMhs      Float
+  lngMhs      Float
+  waktuScan   DateTime    @default(now())
+  status      StatusHadir
+
+  sesi      SesiPresensi @relation(fields: [sesiId], references: [id], onDelete: Cascade)
+  mahasiswa User         @relation(fields: [mahasiswaId], references: [id], onDelete: Cascade)
+
+  @@unique([sesiId, mahasiswaId])
+  @@index([mahasiswaId])
+  @@index([waktuScan])
+}
+
+// ============================================================
+// KRS
+// ============================================================
+
+model KrsPengajuan {
+  id            String    @id @default(uuid()) @db.Uuid
+  mahasiswaId   String    @db.Uuid
+  dosenWaliId   String    @db.Uuid
+  semesterAktif String
+  status        StatusKrs @default(DRAFT)
+  catatanWali   String?
+
+  mahasiswa User @relation("KrsMahasiswa", fields: [mahasiswaId], references: [id], onDelete: Cascade)
+  dosenWali User @relation("KrsDosenWali", fields: [dosenWaliId], references: [id])
+
+  detail KrsDetail[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([mahasiswaId, semesterAktif])
+  @@index([dosenWaliId])
+}
+
+model KrsDetail {
+  id       String @id @default(uuid()) @db.Uuid
+  krsId    String @db.Uuid
+  jadwalId String @db.Uuid
+
+  krs    KrsPengajuan  @relation(fields: [krsId], references: [id], onDelete: Cascade)
+  jadwal JadwalKuliah  @relation(fields: [jadwalId], references: [id], onDelete: Cascade)
+
+  @@unique([krsId, jadwalId])
+  @@index([jadwalId])
+}
